@@ -12,6 +12,8 @@ It is one small ZIP file (about 0.5 MB). **Don't open it and don't unzip it.** J
 
 ## Make your first video
 
+▶️ **Prefer to watch?** [The whole thing step by step in one video](https://youtu.be/lub9n5MYjN0) (Hinglish, with English subtitles).
+
 **1. Download the file** with the link above.
 
 **2. Open Claude.** In a browser go to [claude.ai](https://claude.ai), or open the Claude app on your phone. Start a new chat.
