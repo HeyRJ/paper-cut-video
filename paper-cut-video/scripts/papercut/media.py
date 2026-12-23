@@ -47,11 +47,13 @@ class Clip(Photo):
             raise ValueError(f"I can't open the video {path!r}")
         self.w, self.h = (int(v) for v in q.stdout.strip().split(",")[:2])
         self.aspect = self.w / self.h
+        self.need = None  # how long the scene is: more than that is never read
         self.path, self.start, self.seconds, self.border, self.frame, self.volume, self.fps = path, start, seconds, border, frame, volume, fps
         self.ops = []
 
     def read(self, w, h):
-        cmd = ["ffmpeg", "-v", "error", "-ss", str(self.start)] + (["-t", str(self.seconds)] if self.seconds else []) + ["-i", self.path, "-vf", f"fps={self.fps},scale={w}:{h}:flags=area",
+        long = min(v for v in (self.seconds, self.need, 9e9) if v)
+        cmd = ["ffmpeg", "-v", "error", "-ss", str(self.start)] + (["-t", f"{long:.3f}"] if long < 9e9 else []) + ["-i", self.path, "-vf", f"fps={self.fps},scale={w}:{h}:flags=area",
                "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
         raw = subprocess.run(cmd, capture_output=True, check=True).stdout
         return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)

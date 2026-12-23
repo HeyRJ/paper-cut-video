@@ -889,8 +889,6 @@ class Film:
 
     def render(self, out, jobs=None, quiet=False):
         """Draw every scene to its own file, join them and add the sound."""
-        from concurrent.futures import ProcessPoolExecutor
-        import multiprocessing as mp
         import wave
         tmp = tempfile.mkdtemp(prefix="papercut_")
         jobs = jobs or max(1, os.cpu_count() or 1)
@@ -898,10 +896,8 @@ class Film:
         edges = [round(t * FPS) for t in st] + [round(total * FPS)]
         todo = sorted(range(len(self.scenes)), key=lambda i: -(edges[i + 1] - edges[i]))
         _NOW["film"] = self  # the workers are copies of this process, so they already have the film
-        with ProcessPoolExecutor(jobs, mp.get_context("fork")) as ex:
-            for i, sec in ex.map(_render_scene, [(i, edges[i + 1] - edges[i], tmp) for i in todo]):
-                if not quiet:
-                    print(f"scene {i + 1}/{len(self.scenes)} done in {sec:.0f}s", flush=True)
+        _render_all([(i, edges[i + 1] - edges[i], tmp) for i in todo], jobs,
+                    None if quiet else lambda i, sec: print(f"scene {i + 1}/{len(self.scenes)} done in {sec:.0f}s", flush=True))
         with open(f"{tmp}/list.txt", "w") as f:
             f.write("".join(f"file '{tmp}/s{i:03d}.mp4'\n" for i in range(len(self.scenes))))
         x = np.int16(np.clip(self.sounds(), -1, 1) * 32000)
@@ -921,25 +917,55 @@ class Film:
 _NOW = {}
 
 
-def _render_scene(a):
+def _render_all(todo, jobs, tell=None):
+    """Every scene in its own fresh process, so a long film doesn't fill the memory. A scene that gets killed is drawn again, alone."""
+    import multiprocessing as mp
     import time
+    from multiprocessing.connection import wait
+    ctx = mp.get_context("fork")
+    left, live, again, tried = list(todo), {}, [], set()
+    while left or live or again:
+        if not left and not live:
+            left, again, jobs = again, [], 1
+        while left and len(live) < jobs:
+            a = left.pop(0)
+            p = ctx.Process(target=_render_scene, args=(a,))
+            p.start()
+            live[p.sentinel] = p, a, time.time()
+        for q in wait(list(live)):
+            p, a, t0 = live.pop(q)
+            p.join()
+            if p.exitcode == 0:
+                if tell:
+                    tell(a[0], time.time() - t0)
+            elif p.exitcode == 1 or a[0] in tried:  # 1 is a mistake in the story: Python has printed it
+                for o, _, _ in live.values():
+                    o.terminate()
+                raise RuntimeError(f"Scene {a[0] + 1} could not be drawn (code {p.exitcode})")
+            else:
+                tried.add(a[0])
+                again.append(a)
+
+
+def _render_scene(a):
     i, n, tmp = a
     film = _NOW["film"]
     cv2.setNumThreads(1)
-    t0 = time.time()
     p = film.painter(i)
     W, H = film.W, film.H
     part, done = f"{tmp}/s{i:03d}.part.mp4", f"{tmp}/s{i:03d}.mp4"
     ff = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf",
                            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", str(CRF), "-g", "60", "-threads", "2",
                            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-video_track_timescale", "15360", part], stdin=subprocess.PIPE)
-    for buf in p.film_strip(n):
-        ff.stdin.write(buf)
-    ff.stdin.close()
+    try:
+        for buf in p.film_strip(n):
+            ff.stdin.write(buf)
+        ff.stdin.close()
+    except BrokenPipeError:
+        pass
     if ff.wait():
-        raise RuntimeError("ffmpeg could not write the scene")
+        raise SystemExit(9)  # ffmpeg was stopped: try this scene again
     os.replace(part, done)
-    return i, time.time() - t0
 
 
 CRF = 21
@@ -948,7 +974,7 @@ CRF = 21
 class Painter:
     """Draws the frames of one scene."""
 
-    def __init__(self, film, s, W, H):
+    def __init__(self, film, s, W, H, alone=False):
         self.f, self.s, self.W, self.H, self.U = film, s, W, H, H / 1920
         if not film.tall:
             self.U = H / 1920 * 1.45 if film.shape == "16:9" else H / 1920 * 1.25
@@ -961,6 +987,8 @@ class Painter:
             z = max([s.CZ.v0] + [v for _, _, v, _ in s.CZ.segs])
         self.zoom_max = min(z, 2.2)
         for i, a in enumerate(s.actors):
+            if a.is_clip:
+                a.media.need = s.length + .5
             big = max([a.S.v0] + [v for _, _, v, _ in a.S.segs])
             a.pup.rig.build(big * H / a.pup.rig.tall * max(1.0, min(self.zoom_max, 1.9)), a.seed)
             a.last_frames = {}
@@ -998,10 +1026,9 @@ class Painter:
         self.vig = cv2.merge([(v * 255).astype(np.uint8)] * 3)
         self.tint = np.array(places.TIMES[s.time][::-1])
         self.old = None
-        if s.index and s.enter_how != "cut":
+        if s.index and s.enter_how != "cut" and not alone:
             prev = film.scenes[s.index - 1]
-            q = Painter(film, prev, W, H)
-            q.old = None
+            q = Painter(film, prev, W, H, alone=True)
             self.old = q.frame(prev.length - .02, final=True)
             self.sheet = self.make_sheet()
 
