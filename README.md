@@ -4,7 +4,7 @@
 
 **You write one line. Claude gives you back a finished paper cut video**, with characters, captions, music and sound effects. No editing app. No image generator. Nothing to install.
 
-## [⬇️ Download the free file](https://github.com/HeyRJ/paper-cut-video/releases/latest/download/paper-cut-video.zip)
+## [⬇️ Download the free file](https://github.com/HeyRJ/paper-cut-video/raw/main/paper-cut-video.zip)
 
 It is one small ZIP file (about 0.5 MB). **Don't open it and don't unzip it.** Just keep it as it is.
 
