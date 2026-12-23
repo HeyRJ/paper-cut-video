@@ -74,6 +74,7 @@ Every scene becomes as long as your line, and the characters' mouths move with y
 | Claude only writes a story, no video | Write: `Use the ZIP file I attached and make the MP4.` |
 | "You've reached your limit" | Come back when the limit is over, open the same chat and write: `Continue.` |
 | The download turned into a folder | Your browser unzipped it (Safari on a Mac does this). Download it again with Chrome, or right-click the folder and choose **Compress**. |
+| You use Gemini, not Claude | In our test the normal Gemini chat could not run this file. Use Claude. |
 | A face is under the caption, or something looks odd | Tell Claude which scene and what is wrong. It fixes it and films again. |
 
 ## Before you post

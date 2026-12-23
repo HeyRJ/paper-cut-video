@@ -489,6 +489,8 @@ class Scene:
         self.shakes = Spans()
         self.flashes = []
         self.phr = labels.phrases(self.say) if self.say else []
+        self.cap_at = None
+        self.music_level = 1.0  # 0 = no music in this scene, for example while a clip with its own sound plays
         self.ground = (1330 if film.tall else 1560) / 1920
         self.lead = 0.0
         self.k = 1.0  # time stretch once a voice is known
@@ -499,6 +501,8 @@ class Scene:
 
     def phrase_times(self):
         """[(start, end)] of every caption in planned time"""
+        if self.cap_at and len(self.cap_at) == len(self.phr):
+            return list(zip(self.cap_at, self.cap_at[1:] + [self.seconds]))
         n = [sum(len(w) + 1 for w, _ in p) + 3 for p in self.phr]
         a, b = min(.10, self.seconds * .05), self.seconds
         s = np.cumsum([0] + n) / max(1, sum(n))
@@ -524,6 +528,13 @@ class Scene:
                         c += len(w) + 1
             raise ValueError(f"The word {at[1:]!r} is not in this scene's caption: {self.say!r}")
         return float(at)
+
+    def captions_at(self, *times):
+        """Start each caption at a time of your own, in seconds: one number per caption."""
+        self.cap_at = [self.when(t) for t in times]
+        if len(times) != len(self.phr):
+            raise ValueError(f"This scene has {len(self.phr)} captions: {[' '.join(w for w, _ in p) for p in self.phr]}")
+        return self
 
     # ---- filling the scene
 
@@ -859,6 +870,12 @@ class Film:
         fx, vo = fx[:n], vo[:n]
         mu = sound.music(self.music, n / sound.SR)[:n]
         mu = np.pad(mu, (0, n - len(mu)))
+        if any(s.music_level != 1 for s in self.scenes):
+            g = np.ones(n)
+            for s, t0 in zip(self.scenes, st):
+                g[int(t0 * sound.SR):int((t0 + s.length) * sound.SR)] = s.music_level
+            r = int(.3 * sound.SR)
+            mu = mu * np.convolve(np.pad(g, r, "edge"), np.ones(r) / r, "same")[r:-r][:n]
         if self.voice:
             ref = np.percentile(np.abs(vo[np.abs(vo) > .01]), 90) if (np.abs(vo) > .01).any() else 1
             vo = vo / ref * .42
@@ -991,6 +1008,8 @@ class Painter:
     def caption_times(self):
         s = self.s
         pt = s.phrase_times()
+        if s.cap_at:
+            return [(a * s.k, b * s.k if i + 1 < len(pt) else s.length) for i, (a, b) in enumerate(pt)]
         if getattr(s, "spoken", None):
             a, b = s.spoken
             n = [sum(len(w) + 1 for w, _ in p) + 3 for p in s.phr]
