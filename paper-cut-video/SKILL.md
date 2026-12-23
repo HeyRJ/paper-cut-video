@@ -79,6 +79,21 @@ fox.feel("annoyed", at=1.0)
 - `s.weather("rain")`: rain, snow, leaves, hearts, money, confetti, dust, stars; `s.burst(x, y, "stars", at=1)`; `s.confetti(at=1)`
 - `s.sfx(name, at=1)`: pop, whoosh, thud, plop, splash, ding, wrong, boing, coin, tick, type, caw, horn, womp, tada, thunder. Most actions already bring their own sound.
 
+### A place that isn't in the lists
+Draw it once and use it like the others. Layers from far to near; `b.w` is the width, `b.g` where feet stand (1330 of 1920), `b.m` a margin outside the picture:
+
+```python
+from papercut.places import place
+
+@place
+def lift(b):
+    a = b.sheet(.5, 0, 0)          # how much it moves with the camera, 0 far to 1 near
+    a.paper(rect(-b.m, -b.m, b.w + 2 * b.m, 1920 + 2 * b.m), "sand", cut=0)
+    a.paper(rect(330, 420, 420, b.g - 420), "ash", lift=.6).text("3", 540, 330, 90, "red")
+    f = b.sheet(1.0, .1, .6)
+    f.paper(rect(-b.m, b.g - 40, b.w + 2 * b.m, 2000), "mud", "wood")
+```
+
 ### Drawing something that isn't in the lists
 Draw it as a `Cut` around (0, 0), about 300 units tall, later pieces on top, and add it like anything else:
 

@@ -873,7 +873,8 @@ class Film:
         if any(s.music_level != 1 for s in self.scenes):
             g = np.ones(n)
             for s, t0 in zip(self.scenes, st):
-                g[int(t0 * sound.SR):int((t0 + s.length) * sound.SR)] = s.music_level
+                for at, v in (s.music_level if isinstance(s.music_level, list) else [(0, s.music_level)]):  # one level, or [(seconds, level), ...]
+                    g[int((t0 + at) * sound.SR):int((t0 + s.length) * sound.SR)] = v
             r = int(.3 * sound.SR)
             mu = mu * np.convolve(np.pad(g, r, "edge"), np.ones(r) / r, "same")[r:-r][:n]
         if self.voice:
