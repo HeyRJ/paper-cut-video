@@ -26,7 +26,7 @@ You write a short story file in Python. The ready-made engine in `scripts/` cuts
 ### Adding a voice
 The recording needs one line per scene, in order, with about a second of silence after each. Then:
 `python3 SKILL/scripts/make.py story.py video NAME.mp4 --voice recording.m4a`
-Every scene is stretched or shortened to fit its line, and mouths move with the voice. Check that the printed scene lengths look right. If a line was cut in the wrong place, put `film.line_times = [(start, end), ...]` in the story file (seconds in the recording, one pair for every spoken scene) and make it again. If the caption is in another language than the voice, give the spoken words as `voice="..."` in that scene.
+Every scene is stretched or shortened to fit its line, and mouths move with the voice. Check that the printed scene lengths look right. If a line was cut in the wrong place, put `film.line_times = [(start, end), ...]` in the story file (seconds in the recording, one pair for every spoken scene) and make it again. If the caption is in another language than the voice, give the spoken words as `voice="..."` in that scene. `s.wait = .5` and `s.pause = 1` add seconds of quiet before and after the line of a scene.
 
 ## The story file
 

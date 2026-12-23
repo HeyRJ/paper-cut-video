@@ -491,6 +491,7 @@ class Scene:
         self.phr = labels.phrases(self.say) if self.say else []
         self.cap_at = None
         self.music_level = 1.0  # 0 = no music in this scene, for example while a clip with its own sound plays
+        self.wait, self.pause = 0.0, 0.0  # with a voice: seconds of quiet before the spoken line, and after it
         self.ground = (1330 if film.tall else 1560) / 1920
         self.lead = 0.0
         self.k = 1.0  # time stretch once a voice is known
@@ -751,9 +752,10 @@ class Film:
         self.voice_audio, self.voice_spans = x, {}
         e = sound.loudness(x)
         for i, (s, (a, b)) in enumerate(zip(spoken, spans)):
-            pre = .12 if i else .04
+            pre = (.12 if i else .04) + s.wait
             gap = (spans[i + 1][0] - b) if i + 1 < len(spans) else .9
             post = min(.42, max(.16, gap * .6)) if i + 1 < len(spans) else .9
+            post += s.pause
             s.length = (b - a) + pre + post
             s.voice_at, s.voice_span = pre, (max(0, a - .03), b + .06)
             s.k = s.length / s.seconds
