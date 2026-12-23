@@ -1,0 +1,328 @@
+"""Sound made from nothing: paper noises, little effects and simple music. Also reads a voice recording."""
+import math
+import subprocess
+
+import numpy as np
+
+SR = 44100
+
+
+def _t(d):
+    return np.arange(int(SR * d)) / SR
+
+
+def _env(n, a=.004, r=.05):
+    e = np.ones(n)
+    i, j = max(1, int(a * SR)), max(1, int(r * SR))
+    e[:i] *= np.linspace(0, 1, i)[:n]
+    e[-j:] *= np.linspace(1, 0, j)[-n:] if n < j else np.linspace(1, 0, j)
+    return e
+
+
+def _lp(x, f):
+    """Gentle low-pass, forwards once."""
+    from scipy.signal import butter, sosfilt
+    return sosfilt(butter(2, min(f, SR * .45) / (SR / 2), output="sos"), x)
+
+
+def _bp(x, a, b):
+    from scipy.signal import butter, sosfilt
+    return sosfilt(butter(2, [a / (SR / 2), min(b, SR * .45) / (SR / 2)], "band", output="sos"), x)
+
+
+def _sweep(f0, f1, d, k=1.0):
+    t = _t(d)
+    f = f0 + (f1 - f0) * (t / d) ** k
+    return np.sin(2 * np.pi * np.cumsum(f) / SR)
+
+
+def _noise(d, seed=0):
+    return np.random.default_rng(seed).normal(0, 1, int(SR * d))
+
+
+def sfx(name, seed=0):
+    r = np.random.default_rng(seed + 17)
+    if name == "pop":
+        d = .10
+        x = _sweep(r.uniform(420, 560), r.uniform(900, 1200), d, .6) * np.exp(-_t(d) * 38)
+        return .55 * x + .10 * _bp(_noise(d, seed), 1500, 6000) * np.exp(-_t(d) * 90)
+    if name == "paper":
+        d = .34
+        n = _bp(_noise(d, seed), 1800, 9500)
+        g = np.interp(_t(d), np.linspace(0, d, 12), np.concatenate([[0], r.uniform(.2, 1, 10), [0]]))
+        return .20 * n * g
+    if name == "slide":
+        d = .46
+        t = _t(d)
+        return .26 * _bp(_noise(d, seed), 900, 7000) * np.sin(np.pi * t / d) ** 1.6
+    if name == "rip":
+        d = .52
+        t = _t(d)
+        n = _bp(_noise(d, seed), 1400, 11000)
+        g = np.repeat(r.uniform(.25, 1, int(d * 95) + 2), SR // 95 + 1)[:len(t)]
+        return .34 * n * g * np.minimum(1, t / .03) * np.exp(-np.maximum(0, t - .34) * 18)
+    if name == "whoosh":
+        d = .42
+        t = _t(d)
+        a = _bp(_noise(d, seed), 300, 1300) * (1 - t / d) + _bp(_noise(d, seed + 1), 1200, 4200) * (t / d)
+        return .42 * a * np.sin(np.pi * (t / d) ** .8) ** 2
+    if name == "thud":
+        d = .26
+        return .85 * _sweep(150, 52, d, .4) * np.exp(-_t(d) * 17) + .10 * _lp(_noise(d, seed), 700) * np.exp(-_t(d) * 45)
+    if name == "plop":
+        d = .22
+        t = _t(d)
+        x = np.zeros_like(t)
+        b = _sweep(r.uniform(330, 400), r.uniform(980, 1250), .12, 1.6) * np.exp(-_t(.12) * 16)
+        x[int(.02 * SR):int(.02 * SR) + len(b)] += .7 * b
+        return x + .10 * _lp(_noise(d, seed), 2400) * np.exp(-t * 60)
+    if name == "splash":
+        d = .6
+        t = _t(d)
+        return .34 * _bp(_noise(d, seed), 700, 6500) * np.exp(-t * 7) * np.minimum(1, t / .015)
+    if name == "ding":
+        d = .9
+        t = _t(d)
+        return sum(a * np.sin(2 * np.pi * f * t) * np.exp(-t * k) for f, a, k in ((1318, .28, 4), (2637, .12, 6), (3951, .05, 9))) * _env(len(t), .002, .1)
+    if name == "wrong":
+        d = .42
+        t = _t(d)
+        x = np.sign(np.sin(2 * np.pi * 172 * t)) * (t < .17) + np.sign(np.sin(2 * np.pi * 129 * t)) * (t >= .20)
+        return .16 * _lp(x, 1500) * _env(len(t), .004, .06)
+    if name == "boing":
+        d = .55
+        t = _t(d)
+        return .42 * np.sin(2 * np.pi * (190 * t + 5.5 * np.sin(2 * np.pi * 13 * t) * np.exp(-t * 5) / 6)) * np.exp(-t * 6)
+    if name == "step":
+        d = .09
+        return .30 * _lp(_noise(d, seed), 900) * np.exp(-_t(d) * 60) + .16 * _sweep(130, 80, d) * np.exp(-_t(d) * 50)
+    if name == "flap":
+        d = .13
+        t = _t(d)
+        return .30 * _bp(_noise(d, seed), 200, 1500) * np.sin(np.pi * t / d) ** 2
+    if name == "click":
+        d = .03
+        return .32 * _bp(_noise(d, seed), 1800, 7000) * np.exp(-_t(d) * 190)
+    if name == "type":
+        out = np.zeros(int(.5 * SR))
+        for i in range(6):
+            c = sfx("click", seed + i)
+            a = int((i * .078 + r.uniform(0, .02)) * SR)
+            out[a:a + len(c)] += c * r.uniform(.6, 1)
+        return out
+    if name == "coin":
+        t = _t(.5)
+        x = np.sin(2 * np.pi * np.where(t < .075, 988, 1319) * t)
+        return .22 * x * np.exp(-np.maximum(0, t - .07) * 7) * _env(len(t), .002, .06)
+    if name == "tick":
+        d = .05
+        return .4 * _bp(_noise(d, seed), 2200, 5200) * np.exp(-_t(d) * 130) + .12 * np.sin(2 * np.pi * 1900 * _t(d)) * np.exp(-_t(d) * 110)
+    if name == "caw":
+        out = np.zeros(int(.95 * SR))
+        for k, (a, d) in enumerate(((0, .30), (.42, .34))):
+            t = _t(d)
+            f = (560 - 40 * k) * (1 + .10 * np.sin(np.pi * t / d)) * (1 - .22 * t / d)
+            ph = 2 * np.pi * np.cumsum(f) / SR
+            x = ((ph / (2 * np.pi)) % 1) * 2 - 1
+            x = x * (1 + .8 * np.sin(2 * np.pi * 78 * t)) + .5 * _noise(d, seed + k)
+            x = _bp(x, 850, 2600) * np.sin(np.pi * np.minimum(1, t / d)) ** .5
+            i = int(a * SR)
+            out[i:i + len(x)] += .42 * x
+        return out
+    if name == "horn":
+        out = np.zeros(int(.44 * SR))
+        for a, d in ((0, .15), (.21, .21)):
+            t = _t(d)
+            x = sum(np.sign(np.sin(2 * np.pi * f * t)) for f in (415, 523)) * .5
+            i = int(a * SR)
+            out[i:i + len(t)] += .20 * _lp(x, 2600) * _env(len(t), .006, .03)
+        return out
+    if name == "womp":
+        out = np.zeros(int(1.75 * SR))
+        for i, (f, d) in enumerate(((311, .30), (294, .30), (277, .30), (262, .78))):
+            t = _t(d)
+            v = 1 + (.018 * np.sin(2 * np.pi * 5.6 * t) if i == 3 else 0)
+            ph = np.cumsum(f * v) / SR if i == 3 else f * t
+            x = ((ph % 1) * 2 - 1)
+            a = int(i * .32 * SR)
+            out[a:a + len(t)] += .24 * _lp(x, 1100) * _env(len(t), .03, .10)
+        return out
+    if name == "tada":
+        out = np.zeros(int(1.3 * SR))
+        for a, d, fs in ((0, .16, (392, 494, 587)), (.18, 1.0, (523, 659, 784, 1047))):
+            t = _t(d)
+            x = sum(((f * t) % 1) * 2 - 1 for f in fs) / len(fs)
+            i = int(a * SR)
+            out[i:i + len(t)] += .30 * _lp(x, 2600) * _env(len(t), .012, .3 if d > .5 else .04)
+        return out
+    if name == "rain":
+        d = 4.0
+        return .10 * _bp(_noise(d, seed), 900, 8000)
+    if name == "thunder":
+        d = 1.8
+        t = _t(d)
+        return .9 * _lp(_noise(d, seed), 160) * np.exp(-t * 2.0) * np.minimum(1, t / .05) * 3
+    raise ValueError(f"I don't know the sound {name!r}. Use one of: {', '.join(SFX)}")
+
+
+SFX = "pop paper slide rip whoosh thud plop splash ding wrong boing step flap click type coin tick caw horn womp tada rain thunder".split()
+
+
+# ---------------------------------------------------------------- music
+
+def _pluck(f, d, bright=.5, seed=0):
+    """A plucked string."""
+    n = int(SR * d)
+    p = max(2, int(SR / f))
+    buf = _lp(np.random.default_rng(seed + p).uniform(-1, 1, p), 1500 + 6500 * bright)
+    out = np.empty(n)
+    k = .996 if f < 300 else .993
+    i = 0
+    while i < n:
+        m = min(p, n - i)
+        out[i:i + m] = buf[:m]
+        buf = k * (.5 * buf + .5 * np.roll(buf, 1))
+        i += p
+    return out * _env(n, .002, min(.08, d * .3))
+
+
+NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
+
+
+def _hz(n):
+    return 440 * 2 ** ((NOTE[n[:-1]] + 12 * (int(n[-1]) + 1) - 69) / 12)
+
+
+SONGS = dict(
+    playful=dict(bpm=112, chords=("C4 E4 G4", "A3 C4 E4", "F3 A3 C4", "G3 B3 D4"), bass=("C3", "A2", "F2", "G2"),
+                 tune="G4 . E4 G4 . A4 G4 . | E4 . C4 E4 . G4 E4 . | A4 . F4 A4 . C5 A4 . | G4 . A4 B4 . D5 . .", off=True, bright=.55),
+    happy=dict(bpm=124, chords=("G3 B3 D4", "D4 F#4 A4", "E3 G3 B3", "C4 E4 G4"), bass=("G2", "D3", "E2", "C3"),
+               tune="B4 D5 . B4 G4 . A4 B4 | A4 . F#4 A4 D5 . A4 . | G4 B4 . G4 E4 . F#4 G4 | E4 G4 C5 . B4 A4 G4 .", off=True, bright=.65),
+    calm=dict(bpm=78, chords=("C4 E4 G4", "G3 B3 D4", "A3 C4 E4", "F3 A3 C4"), bass=("C3", "G2", "A2", "F2"),
+              tune="E4 . G4 . C5 . G4 . | D4 . G4 . B4 . G4 . | C4 . E4 . A4 . E4 . | F4 . A4 . C5 . A4 .", off=False, bright=.35),
+    sad=dict(bpm=68, chords=("A3 C4 E4", "F3 A3 C4", "C4 E4 G4", "E3 G#3 B3"), bass=("A2", "F2", "C3", "E2"),
+             tune="E4 . C5 . B4 . A4 . | C5 . A4 . F4 . . . | G4 . E4 . C5 . . . | B4 . G#4 . E4 . . .", off=False, bright=.3),
+    tense=dict(bpm=104, chords=("D3 F3 A3", "D3 F3 A3", "A#2 D3 F3", "A2 C#3 E3"), bass=("D2", "D2", "A#1", "A1"),
+               tune="D4 . . D4 . F4 . . | D4 . . D4 . A4 . G#4 | A#3 . . A#3 . D4 . . | A3 . C#4 . E4 . . .", off=True, bright=.4),
+)
+
+
+def music(name, seconds, seed=3):
+    if not name or name in ("none", "off"):
+        return np.zeros(int(seconds * SR))
+    if name not in SONGS:
+        raise ValueError(f"I don't know the music {name!r}. Use one of: {', '.join(SONGS)}, none")
+    s = SONGS[name]
+    beat = 60 / s["bpm"]
+    bar = beat * 4
+    n = int(bar * 4 * SR)
+    loop = np.zeros(n + SR * 2)
+    rng = np.random.default_rng(seed)
+
+    def put(x, at, g):
+        i = int((at + rng.uniform(0, .006)) * SR)
+        x = x[:len(loop) - i]
+        loop[i:i + len(x)] += g * x
+
+    for b in range(4):
+        t0 = b * bar
+        put(_pluck(_hz(s["bass"][b]), beat * 1.8, .2, b), t0, .55)
+        put(_pluck(_hz(s["bass"][b]), beat * 1.4, .2, b + 9), t0 + 2 * beat, .42)
+        ch = s["chords"][b].split()
+        for q in range(4):
+            at = t0 + q * beat + (beat / 2 if s["off"] else 0)
+            for i, nt in enumerate(ch):
+                put(_pluck(_hz(nt), beat * (.42 if s["off"] else 1.6), s["bright"], q * 7 + i), at + i * .011, .17)
+        for q, nt in enumerate(s["tune"].split("|")[b].split()):
+            if nt != ".":
+                put(_pluck(_hz(nt) , beat * 1.1, s["bright"] + .15, q + b * 11), t0 + q * beat / 2, .34)
+        if s["off"]:
+            for q in range(8):
+                put(.10 * _bp(_noise(.05, q), 5000, 12000) * np.exp(-_t(.05) * 90), t0 + q * beat / 2, .7 if q % 2 else .35)
+            for q in (0, 2):
+                put(_sweep(110, 48, .16, .5) * np.exp(-_t(.16) * 22), t0 + q * beat, .5)
+    loop[:SR * 2] += loop[n:n + SR * 2]
+    loop = loop[:n]
+    loop /= np.abs(loop).max() + 1e-9
+    k = int(seconds * SR)
+    out = np.tile(loop, k // n + 1)[:k]
+    f = min(k, int(1.2 * SR))
+    out[-f:] *= np.linspace(1, 0, f)
+    return out
+
+
+# ---------------------------------------------------------------- a voice recording
+
+def load(path, sr=SR):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.float32).astype(np.float64)
+
+
+def loudness(x, hop=.02):
+    """Level every 20 ms, 0..1 against the loud parts."""
+    n = int(SR * hop)
+    m = len(x) // n
+    e = np.sqrt((x[:m * n].reshape(m, n) ** 2).mean(1) + 1e-12)
+    ref = np.percentile(e, 92) + 1e-9
+    return np.clip(e / ref, 0, 1.4)
+
+
+def find_lines(x, weights):
+    """Split a recording into len(weights) lines at its pauses. weights = how long each line's text is.
+
+    Returns [(start, end)] in seconds. Works best with a clear pause between lines."""
+    n = len(weights)
+    hop = .02
+    e = loudness(x, hop)
+    e = np.convolve(e, np.ones(5) / 5, "same")
+    quiet = np.percentile(e, 8)
+    on = e > max(.075, min(.2, quiet * 2.6))
+    idx = np.flatnonzero(on)
+    if not len(idx):
+        raise SystemExit("I can't hear a voice in that file.")
+    a, b = idx[0], idx[-1] + 1
+    gaps, i = [], a
+    while i < b:
+        if not on[i]:
+            j = i
+            while j < b and not on[j]:
+                j += 1
+            if (j - i) * hop >= .16:
+                gaps.append((i, j))
+            i = j
+        else:
+            i += 1
+    if len(gaps) < n - 1:
+        raise SystemExit(f"The story has {n} spoken lines but I only hear {len(gaps) + 1} parts in the recording. Record it again with a one-second pause after every line.")
+    w = np.array(weights, float)
+    share = np.cumsum(w) / w.sum()
+    # choose n-1 pauses: long ones, near where the text says a line ends
+    total = b - a
+    best = {}
+    INF = 1e9
+
+    def cost(g, k):
+        mid = ((g[0] + g[1]) / 2 - a) / total
+        return 9.0 * abs(mid - share[k]) * n ** .5 - 2.2 * min(1.6, (g[1] - g[0]) * hop)
+
+    m = len(gaps)
+    D = np.full((n, m + 1), INF)
+    B = np.zeros((n, m + 1), int)
+    D[0, :] = 0
+    for k in range(1, n):
+        for j in range(k, m + 1):
+            keep, take = D[k, j - 1], D[k - 1, j - 1] + cost(gaps[j - 1], k - 1)
+            D[k, j], B[k, j] = (take, 1) if take <= keep else (keep, 0)
+    cuts, k, j = [], n - 1, m
+    while k > 0:
+        if B[k, j]:
+            cuts.append(gaps[j - 1])
+            k -= 1
+        j -= 1
+    cuts = cuts[::-1]
+    out, s = [], a
+    for g in cuts:
+        out.append((s * hop, g[0] * hop))
+        s = g[1]
+    out.append((s * hop, b * hop))
+    return out
