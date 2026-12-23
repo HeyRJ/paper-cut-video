@@ -26,7 +26,7 @@ You write a short story file in Python. The ready-made engine in `scripts/` cuts
 ### Adding a voice
 The recording needs one line per scene, in order, with about a second of silence after each. Then:
 `python3 SKILL/scripts/make.py story.py video NAME.mp4 --voice recording.m4a`
-Every scene is stretched or shortened to fit its line, and mouths move with the voice. Check that the printed scene lengths look right. If the caption is in another language than the voice, give the spoken words as `voice="..."` in that scene.
+Every scene is stretched or shortened to fit its line, and mouths move with the voice. Check that the printed scene lengths look right. If a line was cut in the wrong place, put `film.line_times = [(start, end), ...]` in the story file (seconds in the recording, one pair for every spoken scene) and make it again. If the caption is in another language than the voice, give the spoken words as `voice="..."` in that scene.
 
 ## The story file
 
@@ -50,7 +50,7 @@ fox.feel("annoyed", at=1.0)
 **Numbers.** `x` and `y` run from 0 to 1 across and down the picture. `y` is where the feet stand; leave it out and they stand on the ground (about .69). Captions sit at about .77, the title in the top quarter. `size` is the height as a share of the picture. Times (`at`, `by`) are seconds from the start of the scene; `at` can also be `"40%"` or `"@word"`, the moment that caption word is spoken.
 
 ### Film and scenes
-- `Film(title, kicker, size="9:16", music="playful", title_scenes=2)`. size: 9:16, 16:9, 1:1, 4:5. music: playful, happy, calm, sad, tense, none. The title shows during the first `title_scenes` scenes.
+- `Film(title, kicker, size="9:16", music="playful", title_scenes=2)`. size: 9:16, 16:9, 1:1, 4:5. music: playful, happy, calm, sad, tense, none. `film.music_volume = .5` makes the music quieter, 1.5 louder. The title shows during the first `title_scenes` scenes.
 - `film.scene(place, time="day", say="caption with *red words*", seconds=None, enter=None, voice=None, title=None)`. The length follows the words unless you set `seconds`. enter: slide, rip, lift, drop, cut.
 - **Places:** beach, bedroom, city, classroom (`board="TEXT"`), desert, farm, forest, kitchen, market, mountains, office, palace, plain (`color="teal", rays=True`), river, room (`wall="#..."`), shop, sky, snow, space, stage, street (`signs=("CHAI", "BOOKS")`), underwater, village. **Times:** day, noon, morning, evening, night, rain, hot.
 

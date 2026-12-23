@@ -717,6 +717,7 @@ class Film:
         self.border = border
         self.scenes = []
         self.voice = None
+        self.music_volume = 1.0
         Film.last = self
 
     @property
@@ -741,8 +742,12 @@ class Film:
         """Fit every scene to a recording that has one spoken line per scene, with pauses between."""
         x = sound.load(path)
         spoken = [s for s in self.scenes if s.voice_text]
-        w = [len(s.voice_text.replace("*", "")) + 4 for s in spoken]
-        spans = sound.find_lines(x, w)
+        w = [sound.say_length(s.voice_text) for s in spoken]
+        spans = getattr(self, "line_times", None) or sound.find_lines(x, w)
+        if len(spans) != len(spoken):
+            raise SystemExit(f"film.line_times has {len(spans)} entries but the story has {len(spoken)} spoken lines.")
+        usual = float(np.median([(b - a) / k for (a, b), k in zip(spans, w)]))
+        self.voice_doubts = [(s, (b - a) / (usual * k)) for s, (a, b), k in zip(spoken, spans, w) if not .6 < (b - a) / (usual * k) < 1.65]
         self.voice_audio, self.voice_spans = x, {}
         e = sound.loudness(x)
         for i, (s, (a, b)) in enumerate(zip(spoken, spans)):
@@ -830,6 +835,8 @@ class Film:
                 c = sum(len(w) + 1 for w, _ in p)
                 if c / max(.1, (b - a) * s.k) > 27:
                     out.append(f"scene {n}: the caption '{' '.join(w for w, _ in p)}' goes by too fast to read; give the scene more seconds")
+        for q, r in getattr(self, "voice_doubts", []):
+            out.append(f"scene {q.index + 1}: its spoken line is much {'shorter' if r < 1 else 'longer'} than its words; the recording may be cut in the wrong place there (see film.line_times)")
         if self.tall and total > 90:
             out.append(f"the film is {total:.0f}s long; Shorts and Reels usually work best under 60s")
         return out
@@ -882,9 +889,9 @@ class Film:
             vo = vo / ref * .42
             e = np.convolve(np.abs(vo), np.ones(4410) / 4410, "same")
             duck = 1 - .55 * np.clip(e / .05, 0, 1)
-            mix = vo + fx * .52 * (1 - .3 * np.clip(e / .05, 0, 1)) + mu * .17 * duck
+            mix = vo + fx * .52 * (1 - .3 * np.clip(e / .05, 0, 1)) + mu * .30 * self.music_volume * duck
         else:
-            mix = fx * .8 + mu * .42
+            mix = fx * .8 + mu * .42 * self.music_volume
         mix = np.tanh(mix * 1.05)
         return np.stack([mix, mix], 1)
 

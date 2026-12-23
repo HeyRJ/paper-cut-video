@@ -267,10 +267,30 @@ def loudness(x, hop=.02):
     return np.clip(e / ref, 0, 1.4)
 
 
-def find_lines(x, weights):
-    """Split a recording into len(weights) lines at its pauses. weights = how long each line's text is.
+def say_length(s):
+    """Roughly how long a text takes to say, in letters. Works for English, Hindi and a mix."""
+    n = 2.0
+    for ch in s.replace("*", ""):
+        if "\u0900" <= ch <= "\u097f":
+            n += .3 if ch in "\u0901\u0902\u0903\u093c\u094d" else .55 if "\u093e" <= ch <= "\u094c" else 1.1
+        elif ch.isdigit():
+            n += 2.6
+        elif ch.isalpha():
+            n += .75 if ch.isascii() else 1.4 if ord(ch) > 0x2e80 else .9
+        elif ch in ",;:":
+            n += 1.5
+        elif ch in ".?!।…":
+            n += 2.2
+        elif ch == " ":
+            n += .2
+    return n
 
-    Returns [(start, end)] in seconds. Works best with a clear pause between lines."""
+
+def find_lines(x, weights):
+    """Split a recording into len(weights) lines at its pauses. weights = how long each line's text is (say_length).
+
+    Returns [(start, end)] in seconds. Every line should take about as long as its text says, and long
+    pauses are likelier line ends than short ones; the best mix of both wins."""
     n = len(weights)
     hop = .02
     e = loudness(x, hop)
@@ -281,48 +301,37 @@ def find_lines(x, weights):
     if not len(idx):
         raise SystemExit("I can't hear a voice in that file.")
     a, b = idx[0], idx[-1] + 1
-    gaps, i = [], a
-    while i < b:
-        if not on[i]:
-            j = i
-            while j < b and not on[j]:
-                j += 1
-            if (j - i) * hop >= .16:
-                gaps.append((i, j))
-            i = j
-        else:
-            i += 1
+    d = np.diff(np.concatenate([[0], (~on[a:b]).astype(int), [0]]))
+    gaps = [(a + i, a + j) for i, j in zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)) if (j - i) * hop >= .10]
     if len(gaps) < n - 1:
         raise SystemExit(f"The story has {n} spoken lines but I only hear {len(gaps) + 1} parts in the recording. Record it again with a one-second pause after every line.")
+    if n == 1:
+        return [(float(a * hop), float(b * hop))]
     w = np.array(weights, float)
-    share = np.cumsum(w) / w.sum()
-    # choose n-1 pauses: long ones, near where the text says a line ends
-    total = b - a
-    best = {}
-    INF = 1e9
-
-    def cost(g, k):
-        mid = ((g[0] + g[1]) / 2 - a) / total
-        return 9.0 * abs(mid - share[k]) * n ** .5 - 2.2 * min(1.6, (g[1] - g[0]) * hop)
-
+    size = np.array([(j - i) * hop for i, j in gaps])
+    bonus = 4.0 * np.minimum(1.25, size / np.median(np.sort(size)[::-1][:n - 1]))
+    begin = np.array([a] + [j for _, j in gaps]) * hop    # a line can start at begin[p]
+    end = np.array([i for i, _ in gaps] + [b]) * hop      # and end at end[q], q >= p
     m = len(gaps)
-    D = np.full((n, m + 1), INF)
-    B = np.zeros((n, m + 1), int)
-    D[0, :] = 0
-    for k in range(1, n):
-        for j in range(k, m + 1):
-            keep, take = D[k, j - 1], D[k - 1, j - 1] + cost(gaps[j - 1], k - 1)
-            D[k, j], B[k, j] = (take, 1) if take <= keep else (keep, 0)
-    cuts, k, j = [], n - 1, m
-    while k > 0:
-        if B[k, j]:
-            cuts.append(gaps[j - 1])
-            k -= 1
-        j -= 1
-    cuts = cuts[::-1]
-    out, s = [], a
-    for g in cuts:
-        out.append((s * hop, g[0] * hop))
-        s = g[1]
-    out.append((s * hop, b * hop))
-    return out
+    long = end[None, :] - begin[:, None]
+    rate = (b - a) * hop * .88 / w.sum()                  # seconds per letter
+
+    def fit(k):
+        return np.where(long > .1, np.log(np.maximum(long, .1) / (rate * w[k])) ** 2 * 9, 1e6)
+
+    for _ in range(4):
+        cost, back = fit(0)[0], []
+        for k in range(1, n):
+            c = cost[:-1, None] - bonus[:, None] + fit(k)[1:, :]   # the line before ends at gap g, this one starts after it
+            back.append(c.argmin(0))
+            cost = c.min(0)
+        q, cuts = m, []
+        for bk in back[::-1]:
+            q = int(bk[q])
+            cuts.insert(0, q)
+        spans = [(float(begin[i]), float(end[j])) for i, j in zip([0] + [g + 1 for g in cuts], cuts + [m])]
+        now = float(np.median([(t1 - t0) / wk for (t0, t1), wk in zip(spans, w)]))
+        if abs(now / rate - 1) < .01:
+            break
+        rate = now
+    return spans
